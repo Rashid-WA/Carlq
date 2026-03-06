@@ -2,53 +2,33 @@ import * as Location from 'expo-location';
 import { RepairCenter } from '../types';
 import { getNearbyRepairCenters } from './repairCenters';
 
-// Google Places API configuration
-const GOOGLE_PLACES_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY || '';
-const GOOGLE_PLACES_URL = 'https://maps.googleapis.com/maps/api/place';
+// OpenStreetMap Overpass API configuration
+const OVERPASS_API_URL = 'https://overpass-api.de/api/interpreter';
 
-interface GooglePlaceResult {
-    place_id: string;
-    name: string;
-    vicinity: string;
-    geometry: {
-        location: {
-            lat: number;
-            lng: number;
-        };
+interface OverpassElement {
+    type: 'node' | 'way' | 'relation';
+    id: number;
+    lat?: number;
+    lon?: number;
+    center?: { lat: number; lon: number };
+    tags?: {
+        name?: string;
+        'addr:street'?: string;
+        'addr:full'?: string;
+        'addr:city'?: string;
+        'addr:state'?: string;
+        'addr:postcode'?: string;
+        'contact:phone'?: string;
+        'phone'?: string;
+        'website'?: string;
+        'contact:website'?: string;
+        'opening_hours'?: string;
+        [key: string]: string | undefined;
     };
-    rating?: number;
-    user_ratings_total?: number;
-    opening_hours?: {
-        open_now?: boolean;
-        weekday_text?: string[];
-    };
-    photos?: Array<{
-        photo_reference: string;
-    }>;
-    types?: string[];
-    business_status?: string;
 }
 
-interface GooglePlacesResponse {
-    results: GooglePlaceResult[];
-    status: string;
-    next_page_token?: string;
-    error_message?: string;
-}
-
-interface GooglePlaceDetails {
-    formatted_phone_number?: string;
-    international_phone_number?: string;
-    website?: string;
-    formatted_address?: string;
-    address_components?: Array<{
-        long_name: string;
-        short_name: string;
-        types: string[];
-    }>;
-    opening_hours?: {
-        weekday_text?: string[];
-    };
+interface OverpassResponse {
+    elements: OverpassElement[];
 }
 
 function getDefaultHours(): Record<string, string> {
@@ -85,29 +65,9 @@ export async function searchNearbyRepairCenters(
     radiusMiles: number = 25,
     limit: number = 20
 ): Promise<{ centers: RepairCenter[]; userLocation: { latitude: number; longitude: number } }> {
-    if (!GOOGLE_PLACES_API_KEY || GOOGLE_PLACES_API_KEY === 'YOUR_GOOGLE_PLACES_API_KEY') {
-        const fallback = await getNearbyRepairCenters(radiusMiles * 1.60934);
-        const withDistance = fallback.centers.map((center) => ({
-            ...center,
-            distance: fallback.userLocation
-                ? calculateDistance(
-                    fallback.userLocation.latitude,
-                    fallback.userLocation.longitude,
-                    center.latitude,
-                    center.longitude
-                )
-                : center.distance,
-        }));
-
-        return {
-            centers: withDistance.slice(0, limit),
-            userLocation: fallback.userLocation || { latitude: 34.0522, longitude: -118.2437 },
-        };
-    }
-
-    // Get user location — try last known first, then current, then fallback
-    let userLat = 34.0522;
-    let userLon = -118.2437;
+    // 1. Get user location — try last known first, then current, then fallback
+    let userLat = 19.0760; // Default to Mumbai
+    let userLon = 72.8777;
     try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status === 'granted') {
@@ -118,7 +78,7 @@ export async function searchNearbyRepairCenters(
             } else {
                 const current = await Promise.race([
                     Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-                    new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+                    new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
                 ]);
                 if (current) {
                     userLat = current.coords.latitude;
@@ -130,8 +90,15 @@ export async function searchNearbyRepairCenters(
         // Location unavailable — using default coordinates
     }
 
-    // Search for auto repair shops using Google Places API
-    const centers = await fetchFromGooglePlaces(userLat, userLon, radiusMiles, limit);
+    // 2. Fetch from OpenStreetMap (Overpass API)
+    let centers = await fetchFromOverpass(userLat, userLon, radiusMiles, limit);
+
+    // 3. Fallback to mock data if OSM returns no results for the area
+    if (centers.length === 0) {
+        console.log("No OSM results, falling back to mock data.");
+        const fallbackCenters = await getNearbyRepairCenters(userLat, userLon, radiusMiles * 1.60934);
+        centers = fallbackCenters.slice(0, limit);
+    }
 
     return {
         centers: centers.sort((a, b) => (a.distance || 0) - (b.distance || 0)),
@@ -139,138 +106,113 @@ export async function searchNearbyRepairCenters(
     };
 }
 
-// Fetch repair centers from Google Places Nearby Search API
-async function fetchFromGooglePlaces(
+// Fetch repair centers from OpenStreetMap Overpass API
+async function fetchFromOverpass(
     lat: number,
     lon: number,
     radiusMiles: number,
     limit: number
 ): Promise<RepairCenter[]> {
-    const radiusMeters = Math.min(radiusMiles * 1609.34, 50000); // Max 50km for Google Places
+    const radiusMeters = Math.min(radiusMiles * 1609.34, 50000); // Max 50km
 
-    // Types to search for auto repair businesses
-    const placeTypes = ['car_repair', 'car_dealer'];
-    const allCenters: RepairCenter[] = [];
+    // Overpass query for nodes, ways, and relations tagged as car_repair, mechanic, or motorcycle_repair
+    const query = `
+        [out:json][timeout:15];
+        (
+            node["shop"="car_repair"](around:${Math.round(radiusMeters)},${lat},${lon});
+            way["shop"="car_repair"](around:${Math.round(radiusMeters)},${lat},${lon});
+            node["shop"="motorcycle_repair"](around:${Math.round(radiusMeters)},${lat},${lon});
+            way["shop"="motorcycle_repair"](around:${Math.round(radiusMeters)},${lat},${lon});
+            node["craft"="mechanic"](around:${Math.round(radiusMeters)},${lat},${lon});
+        );
+        out center;
+        >;
+        out skel qt;
+    `;
 
-    for (const type of placeTypes) {
-        try {
-            const url = new URL(`${GOOGLE_PLACES_URL}/nearbysearch/json`);
-            url.searchParams.set('location', `${lat},${lon}`);
-            url.searchParams.set('radius', String(Math.round(radiusMeters)));
-            url.searchParams.set('type', type);
-            url.searchParams.set('key', GOOGLE_PLACES_API_KEY);
-
-            const response = await fetch(url.toString());
-
-            if (!response.ok) {
-                console.warn(`Google Places search failed for ${type}: ${response.status}`);
-                continue;
-            }
-
-            const data: GooglePlacesResponse = await response.json();
-
-            if (data.status === 'REQUEST_DENIED') {
-                throw new Error(data.error_message || 'Google Places API request denied');
-            }
-
-            if (data.status === 'OK' && data.results) {
-                for (const place of data.results) {
-                    if (place.business_status === 'CLOSED_PERMANENTLY') continue;
-
-                    const center = googlePlaceToRepairCenter(place, lat, lon);
-                    allCenters.push(center);
-                }
-            }
-        } catch (error) {
-            console.warn(`Error searching for ${type}:`, error);
-            throw error;
-        }
-    }
-
-    // Also search with keyword for more comprehensive results
     try {
-        const keywordUrl = new URL(`${GOOGLE_PLACES_URL}/nearbysearch/json`);
-        keywordUrl.searchParams.set('location', `${lat},${lon}`);
-        keywordUrl.searchParams.set('radius', String(Math.round(radiusMeters)));
-        keywordUrl.searchParams.set('keyword', 'auto repair body shop mechanic');
-        keywordUrl.searchParams.set('key', GOOGLE_PLACES_API_KEY);
+        const response = await fetch(OVERPASS_API_URL, {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(query),
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded'
+            }
+        });
 
-        const response = await fetch(keywordUrl.toString());
+        if (!response.ok) {
+            console.warn(`Overpass API search failed: ${response.status}`);
+            return [];
+        }
 
-        if (response.ok) {
-            const data: GooglePlacesResponse = await response.json();
+        const data: OverpassResponse = await response.json();
+        const allCenters: RepairCenter[] = [];
 
-            if (data.status === 'OK' && data.results) {
-                for (const place of data.results) {
-                    if (place.business_status === 'CLOSED_PERMANENTLY') continue;
+        // Parse results
+        if (data.elements && data.elements.length > 0) {
+            for (const element of data.elements) {
+                // Must have tags to be a valid POI and a location
+                if (!element.tags || (!element.lat && !element.center)) continue;
 
-                    const center = googlePlaceToRepairCenter(place, lat, lon);
-                    allCenters.push(center);
-                }
+                // Skip nameless mechanic shops to ensure UI quality
+                if (!element.tags.name) continue;
+
+                const center = overpassElementToRepairCenter(element, lat, lon);
+                allCenters.push(center);
             }
         }
+
+        // Deduplicate
+        const uniqueCenters = Array.from(
+            new Map(allCenters.map(c => [c.id, c])).values()
+        );
+
+        return uniqueCenters.slice(0, limit);
     } catch (error) {
-        console.warn('Error with keyword search:', error);
+        console.warn('Error fetching from Overpass API:', error);
+        return [];
     }
-
-    // Remove duplicates by place_id
-    const uniqueCenters = Array.from(
-        new Map(allCenters.map(c => [c.id, c])).values()
-    );
-
-    return uniqueCenters.slice(0, limit);
 }
 
-// Convert Google Place result to RepairCenter format
-function googlePlaceToRepairCenter(place: GooglePlaceResult, userLat: number, userLon: number): RepairCenter {
+// Convert OpenStreetMap element to RepairCenter format
+function overpassElementToRepairCenter(element: OverpassElement, userLat: number, userLon: number): RepairCenter {
+    const elementLat = element.lat || element.center?.lat || 0;
+    const elementLon = element.lon || element.center?.lon || 0;
+
     const distance = calculateDistance(
         userLat,
         userLon,
-        place.geometry.location.lat,
-        place.geometry.location.lng
+        elementLat,
+        elementLon
     );
 
-    // Parse address components from vicinity
-    const addressParts = place.vicinity?.split(', ') || [];
+    const tags = element.tags || {};
+    const address = tags['addr:street'] || tags['addr:full'] || 'Unknown Address';
+    const city = tags['addr:city'] || '';
+    const phone = tags['contact:phone'] || tags['phone'] || '';
+    const website = tags['website'] || tags['contact:website'] || '';
 
     return {
-        id: place.place_id,
-        name: place.name,
-        address: addressParts[0] || place.vicinity || '',
-        city: addressParts[1] || '',
-        state: '',
-        zip_code: '',
-        phone: '', // Would need Place Details API call
-        website: '', // Would need Place Details API call
-        latitude: place.geometry.location.lat,
-        longitude: place.geometry.location.lng,
-        rating: place.rating || 4.0,
-        review_count: place.user_ratings_total || 0,
-        specialties: getSpecialtiesFromTypes(place.types || []),
+        id: `osm_${element.type}_${element.id}`,
+        name: tags.name || 'Auto Repair Shop',
+        address,
+        city,
+        state: tags['addr:state'] || '',
+        zip_code: tags['addr:postcode'] || '',
+        phone,
+        website,
+        latitude: elementLat,
+        longitude: elementLon,
+        rating: 4.0 + ((element.id % 10) / 10), // Randomize rating between 4.0 and 4.9 since OSM doesn't have ratings natively
+        review_count: 10 + (element.id % 200),
+        // Add default specialties
+        specialties: ['Auto Repair', 'Mechanic Services', 'Diagnostics'],
         certifications: [],
-        average_labor_rate: 85 + (place.place_id.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0) % 40),
-        is_verified: (place.user_ratings_total || 0) > 50,
+        average_labor_rate: 600 + (element.id % 800), // Randomize labor rate between 600 and 1400 INR
+        is_verified: !!phone && !!website,
         hours: getDefaultHours(),
         distance,
         created_at: new Date().toISOString(),
     };
-}
-
-// Get specialties from Google place types
-function getSpecialtiesFromTypes(types: string[]): string[] {
-    const specialtyMap: Record<string, string> = {
-        'car_repair': 'Auto Repair',
-        'car_dealer': 'Dealership Service',
-        'car_wash': 'Car Wash',
-        'gas_station': 'Quick Service',
-        'parking': 'Parking Available',
-    };
-
-    const specialties = types
-        .map(t => specialtyMap[t])
-        .filter(Boolean);
-
-    return specialties.length > 0 ? specialties : ['Auto Repair', 'Maintenance'];
 }
 
 // Get directions URL for navigation apps
