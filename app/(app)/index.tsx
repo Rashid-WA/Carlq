@@ -52,7 +52,11 @@ export default function Dashboard() {
 
     useEffect(() => { load(); }, [load]);
 
-    const fmt = (n: number) => n >= 1000 ? `$${(n / 1000).toFixed(1)}k` : `$${n.toFixed(0)}`;
+    const fmt = (n: number) => {
+        if (n >= 100000) return `₹${(n / 100000).toFixed(2)}L`; // Lakhs for India
+        if (n >= 1000) return `₹${(n / 1000).toFixed(1)}k`;
+        return `₹${n.toFixed(0)}`;
+    };
     const statusColor = (s: string) =>
         s === 'completed' ? colors.success :
             s === 'processing' ? colors.primary :

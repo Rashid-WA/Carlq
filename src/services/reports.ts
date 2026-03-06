@@ -41,7 +41,7 @@ export async function generateReport(assessmentId: string): Promise<ReportData |
 
 export function generateReportHTML(data: ReportData): string {
     const { assessment, vehicle, damageItems, generatedAt } = data;
-    
+
     const vehicleInfo = vehicle
         ? `${vehicle.year} ${vehicle.make} ${vehicle.model}${vehicle.color ? ` (${vehicle.color})` : ''}`
         : 'Not specified';
@@ -56,7 +56,7 @@ export function generateReportHTML(data: ReportData): string {
             <td>${item.damage_type || 'General'}</td>
             <td>${item.severity || 'Moderate'}</td>
             <td>${(item.confidence_score * 100).toFixed(0)}%</td>
-            <td>$${item.estimated_cost.toFixed(2)}</td>
+            <td>₹${item.estimated_cost.toFixed(2)}</td>
         </tr>
     `).join('');
 
@@ -265,7 +265,7 @@ export function generateReportHTML(data: ReportData): string {
                     </div>
                     <div class="info-item">
                         <div class="info-label">Mileage</div>
-                        <div class="info-value">${vehicle?.mileage ? vehicle.mileage.toLocaleString() + ' mi' : 'Not provided'}</div>
+                        <div class="info-value">${vehicle?.mileage ? vehicle.mileage.toLocaleString() + ' km' : 'Not provided'}</div>
                     </div>
                 </div>
             </div>
@@ -297,16 +297,16 @@ export function generateReportHTML(data: ReportData): string {
 
                 <div class="cost-summary">
                     <div class="cost-row">
-                        <span>Parts Cost</span>
-                        <span>$${partsCost.toFixed(2)}</span>
+                        <span>Parts</span>
+                        <span>₹${partsCost.toFixed(2)}</span>
                     </div>
                     <div class="cost-row">
-                        <span>Labor Cost</span>
-                        <span>$${laborCost.toFixed(2)}</span>
+                        <span>Labor</span>
+                        <span>₹${laborCost.toFixed(2)}</span>
                     </div>
-                    <div class="cost-row total">
-                        <span>Total Estimated Cost</span>
-                        <span>$${assessment.total_estimated_cost.toFixed(2)}</span>
+                    <div class="cost-row total-row">
+                        <span>Total Estimate</span>
+                        <span>₹${assessment.total_estimated_cost.toFixed(2)}</span>
                     </div>
                 </div>
             </div>
@@ -337,11 +337,11 @@ export async function saveAndShareReport(assessmentId: string): Promise<{ succes
         }
 
         const { assessment, damageItems, vehicle } = reportData;
-        
+
         // Generate a text summary for sharing
         const vehicleInfo = vehicle ? `${vehicle.year} ${vehicle.make} ${vehicle.model}` : 'Vehicle not specified';
-        const damageList = damageItems.map((d, i) => 
-            `${i + 1}. ${d.damage_type} (${d.severity || 'N/A'}) - $${d.estimated_cost?.toFixed(2) || '0.00'}`
+        const damageList = damageItems.map((d, i) =>
+            `${i + 1}. ${d.damage_type} (${d.severity || 'N/A'}) - ₹${d.estimated_cost?.toFixed(2) || '0.00'}`
         ).join('\n');
 
         const shareText = `🚗 CarIQ Damage Assessment Report
@@ -353,7 +353,7 @@ export async function saveAndShareReport(assessmentId: string): Promise<{ succes
 🔍 Damages Detected: ${damageItems.length}
 ${damageList || 'No specific damages listed'}
 
-💰 Total Estimate: $${assessment.total_estimated_cost?.toFixed(2) || '0.00'}
+💰 Total Estimate: ₹${assessment.total_estimated_cost?.toFixed(2) || '0.00'}
 
 ⚠️ This is an AI-generated estimate. Actual costs may vary.
 
@@ -402,8 +402,8 @@ Year: ${vehicle.year}
 VIN: ${vehicle.vin || 'Not Provided'}
 License Plate: ${vehicle.license_plate || 'Not Provided'}
 Color: ${vehicle.color || 'Not Specified'}
-Mileage: ${vehicle.mileage ? vehicle.mileage.toLocaleString() + ' miles' : 'Not Provided'}
-` : 'Vehicle details not provided'}
+Mileage: ${vehicle.mileage ? vehicle.mileage.toLocaleString() + ' km' : 'Not Provided'}
+` : 'No vehicle information available.'}
 
 DAMAGE ASSESSMENT
 -----------------
@@ -415,15 +415,16 @@ ${damageItems.map((item, i) => `
      - Damage Type: ${item.damage_type || 'General Damage'}
      - Severity: ${item.severity || 'Moderate'}
      - AI Confidence: ${(item.confidence_score * 100).toFixed(1)}%
-     - Estimated Cost: $${item.estimated_cost.toFixed(2)}
-`).join('')}
+     - Estimated Repair Cost: ₹${item.estimated_cost?.toFixed(2) || '0.00'}`
+    ).join('\n')}
 
 COST SUMMARY
 ------------
-Parts Cost:     $${(assessment.parts_cost || assessment.total_estimated_cost * 0.6).toFixed(2)}
-Labor Cost:     $${(assessment.labor_cost || assessment.total_estimated_cost * 0.4).toFixed(2)}
-                ─────────────
-TOTAL ESTIMATE: $${assessment.total_estimated_cost.toFixed(2)}
+=== ESTIMATED COSTS ===
+Parts Cost: ₹${(assessment.parts_cost || assessment.total_estimated_cost * 0.6).toFixed(2)}
+Labor Cost: ₹${(assessment.labor_cost || assessment.total_estimated_cost * 0.4).toFixed(2)}
+------------------------
+TOTAL ESTIMATED COST: ₹${assessment.total_estimated_cost?.toFixed(2) || '0.00'}
 
 IMAGE REFERENCE
 ---------------

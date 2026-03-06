@@ -162,7 +162,7 @@ export default function VehicleDetailScreen() {
                                 <Text style={styles.statValue}>
                                     {vehicle.mileage ? `${(vehicle.mileage / 1000).toFixed(0)}K` : '--'}
                                 </Text>
-                                <Text style={styles.statLabel}>Miles</Text>
+                                <Text style={styles.statLabel}>Kilometers</Text>
                             </LinearGradient>
                         </View>
                     </View>
@@ -173,12 +173,12 @@ export default function VehicleDetailScreen() {
                             <MaterialCommunityIcons name="information-outline" size={20} color={colors.primary} />
                             <Text style={styles.detailsTitle}>Vehicle Details</Text>
                         </View>
-                        
+
                         <DetailRow icon="barcode" label="VIN" value={vehicle.vin || ''} />
                         <Divider style={styles.divider} />
                         <DetailRow icon="card-text-outline" label="License Plate" value={vehicle.license_plate || ''} />
                         <Divider style={styles.divider} />
-                        <DetailRow icon="speedometer" label="Mileage" value={vehicle.mileage ? `${vehicle.mileage.toLocaleString()} miles` : ''} />
+                        <DetailRow icon="speedometer" label="Mileage" value={vehicle.mileage ? `${vehicle.mileage.toLocaleString()} km` : ''} />
                         <Divider style={styles.divider} />
                         <DetailRow icon="calendar" label="Added On" value={new Date(vehicle.created_at).toLocaleDateString()} />
                     </View>

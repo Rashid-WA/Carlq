@@ -158,7 +158,7 @@ export default function EditVehicleScreen() {
                         mode="outlined"
                         keyboardType="number-pad"
                         style={styles.input}
-                        right={<TextInput.Affix text="mi" />}
+                        right={<TextInput.Affix text="km" />}
                     />
                 </Surface>
 

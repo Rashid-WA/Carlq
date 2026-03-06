@@ -6,7 +6,7 @@ import { useState, useRef, useEffect } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../../src/lib/supabase';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { decode } from 'base64-arraybuffer';
 import { analyzeDamage } from '../../src/services/analysis';
 import { getUserVehicles } from '../../src/services/vehicles';
@@ -20,6 +20,7 @@ export default function CameraScreen() {
     const [permission, requestPermission] = useCameraPermissions();
     const [cameraType, setCameraType] = useState('back');
     const [image, setImage] = useState<string | null>(null);
+    const [imageBase64, setImageBase64] = useState<string | null>(null);
     const [uploading, setUploading] = useState(false);
     const [vehicles, setVehicles] = useState<Vehicle[]>([]);
     const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export default function CameraScreen() {
     }
 
     if (!permission) return <View style={styles.container} />;
-    
+
     if (!permission.granted) {
         return (
             <LinearGradient colors={gradients.dark} style={styles.permissionContainer}>
@@ -57,7 +58,7 @@ export default function CameraScreen() {
                     <Text style={styles.permissionText}>
                         We need camera permission to capture damage photos for analysis
                     </Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.permissionButton}
                         onPress={requestPermission}
                         activeOpacity={0.8}
@@ -79,21 +80,36 @@ export default function CameraScreen() {
 
     async function takePicture() {
         if (cameraRef.current) {
-            const photo = await cameraRef.current.takePictureAsync({ base64: true });
-            setImage(photo?.uri || null);
+            try {
+                const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.3 });
+                if (photo) {
+                    setImage(photo.uri);
+                    setImageBase64(photo.base64 || null);
+                }
+            } catch (err: any) {
+                console.error('Failed to take picture:', err);
+                Alert.alert('Camera Error', 'Failed to capture photo. Please try again.');
+            }
         }
     }
 
     async function pickImage() {
-        const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            allowsEditing: true,
-            quality: 0.8,
-            base64: true,
-        });
+        try {
+            const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ['images'],
+                allowsEditing: true,
+                quality: 0.3,
+                base64: true,
+            });
 
-        if (!result.canceled) {
-            setImage(result.assets[0].uri);
+            if (!result.canceled && result.assets && result.assets.length > 0) {
+                const asset = result.assets[0];
+                setImage(asset.uri);
+                setImageBase64(asset.base64 || null);
+            }
+        } catch (err: any) {
+            console.error('Failed to pick image:', err);
+            Alert.alert('Error', 'Failed to open image library. Please try again.');
         }
     }
 
@@ -106,11 +122,34 @@ export default function CameraScreen() {
             if (!user) throw new Error('User not found');
 
             const fileName = `${user.id}/${Date.now()}.jpg`;
-            const base64 = await FileSystem.readAsStringAsync(image, { encoding: 'base64' });
+
+            // Get base64 data - prefer already-captured base64 from camera/picker
+            let base64Data = imageBase64;
+            if (!base64Data) {
+                try {
+                    base64Data = await FileSystem.readAsStringAsync(image, {
+                        encoding: FileSystem.EncodingType.Base64
+                    });
+                } catch (readError: any) {
+                    // If direct read fails (e.g., content:// URI), try copying first
+                    console.log('Direct read failed, trying copy approach...');
+                    const tempUri = FileSystem.cacheDirectory + `upload_${Date.now()}.jpg`;
+                    await FileSystem.copyAsync({ from: image, to: tempUri });
+                    base64Data = await FileSystem.readAsStringAsync(tempUri, {
+                        encoding: FileSystem.EncodingType.Base64
+                    });
+                    // Clean up temp file
+                    try { await FileSystem.deleteAsync(tempUri, { idempotent: true }); } catch { }
+                }
+            }
+
+            if (!base64Data) {
+                throw new Error('Could not read image data. Please try taking a new photo.');
+            }
 
             const { data, error } = await supabase.storage
                 .from('vehicle-images')
-                .upload(fileName, decode(base64), {
+                .upload(fileName, decode(base64Data), {
                     contentType: 'image/jpeg',
                 });
 
@@ -131,15 +170,19 @@ export default function CameraScreen() {
 
             if (assessmentError) throw assessmentError;
 
+            // Start AI analysis in background
             analyzeDamage(assessmentData.id, publicUrl, selectedVehicleId || undefined).then(() => {
-                console.log('Analysis finished for', assessmentData.id);
+                console.log('[CarIQ] Analysis finished for', assessmentData.id);
+            }).catch((err) => {
+                console.error('[CarIQ] Analysis error:', err);
             });
 
-            Alert.alert('Success', 'Image uploaded! Analyzing damage...');
+            Alert.alert('Success', 'Image uploaded! AI is analyzing your damage...');
             router.replace(`/(app)/assessment/${assessmentData.id}`);
 
         } catch (error: any) {
-            Alert.alert('Upload Failed', error.message);
+            console.error('[CarIQ] Upload failed:', error);
+            Alert.alert('Upload Failed', error.message || 'An unexpected error occurred. Please try again.');
         } finally {
             setUploading(false);
         }
@@ -197,14 +240,14 @@ export default function CameraScreen() {
                 <View style={styles.previewControls}>
                     <TouchableOpacity
                         style={styles.retakeButton}
-                        onPress={() => setImage(null)}
+                        onPress={() => { setImage(null); setImageBase64(null); }}
                         disabled={uploading}
                         activeOpacity={0.8}
                     >
                         <MaterialCommunityIcons name="camera-retake" size={20} color={colors.text} />
                         <Text style={styles.retakeText}>Retake</Text>
                     </TouchableOpacity>
-                    
+
                     <TouchableOpacity
                         style={[styles.analyzeButton, uploading && styles.buttonDisabled]}
                         onPress={uploadImage}
@@ -241,14 +284,14 @@ export default function CameraScreen() {
                             <View style={styles.modalHandle} />
                             <View style={styles.modalHeader}>
                                 <Text style={styles.modalTitle}>Select Vehicle</Text>
-                                <TouchableOpacity 
+                                <TouchableOpacity
                                     style={styles.modalClose}
                                     onPress={() => setShowVehicleSelector(false)}
                                 >
                                     <MaterialCommunityIcons name="close" size={22} color={colors.text} />
                                 </TouchableOpacity>
                             </View>
-                            
+
                             <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
                                 <TouchableOpacity
                                     style={[styles.vehicleOption, !selectedVehicleId && styles.vehicleOptionSelected]}
@@ -265,7 +308,7 @@ export default function CameraScreen() {
                                         <MaterialCommunityIcons name="check-circle" size={22} color={colors.primary} />
                                     )}
                                 </TouchableOpacity>
-                                
+
                                 {vehicles.map((vehicle) => (
                                     <TouchableOpacity
                                         key={vehicle.id}
@@ -317,60 +360,60 @@ export default function CameraScreen() {
             <CameraView style={styles.camera} facing={cameraType as any} ref={cameraRef} />
             <SafeAreaView style={styles.cameraUi} edges={['top', 'bottom']}>
 
-                    {/* Top Bar */}
-                    <View style={styles.topBar}>
-                        <TouchableOpacity
-                            style={styles.topBarBtn}
-                            onPress={() => router.back()}
-                            activeOpacity={0.7}
-                        >
-                            <MaterialCommunityIcons name="close" size={24} color="white" />
-                        </TouchableOpacity>
-                        <View style={styles.topBarCenter}>
-                            <View style={styles.instructionBadge}>
-                                <MaterialCommunityIcons name="target" size={16} color={colors.primary} />
-                                <Text style={styles.instructionText}>
-                                    Position damage in frame
-                                </Text>
-                            </View>
+                {/* Top Bar */}
+                <View style={styles.topBar}>
+                    <TouchableOpacity
+                        style={styles.topBarBtn}
+                        onPress={() => router.back()}
+                        activeOpacity={0.7}
+                    >
+                        <MaterialCommunityIcons name="close" size={24} color="white" />
+                    </TouchableOpacity>
+                    <View style={styles.topBarCenter}>
+                        <View style={styles.instructionBadge}>
+                            <MaterialCommunityIcons name="target" size={16} color={colors.primary} />
+                            <Text style={styles.instructionText}>
+                                Position damage in frame
+                            </Text>
                         </View>
-                        <TouchableOpacity
-                            style={styles.topBarBtn}
-                            onPress={() => setCameraType(current => (current === 'back' ? 'front' : 'back'))}
-                            activeOpacity={0.7}
-                        >
-                            <MaterialCommunityIcons name="camera-flip" size={24} color="white" />
-                        </TouchableOpacity>
                     </View>
+                    <TouchableOpacity
+                        style={styles.topBarBtn}
+                        onPress={() => setCameraType(current => (current === 'back' ? 'front' : 'back'))}
+                        activeOpacity={0.7}
+                    >
+                        <MaterialCommunityIcons name="camera-flip" size={24} color="white" />
+                    </TouchableOpacity>
+                </View>
 
-                    {/* Guidance Frame */}
-                    <View style={styles.guidanceFrame}>
-                        <View style={[styles.corner, styles.cornerTL]} />
-                        <View style={[styles.corner, styles.cornerTR]} />
-                        <View style={[styles.corner, styles.cornerBL]} />
-                        <View style={[styles.corner, styles.cornerBR]} />
-                    </View>
+                {/* Guidance Frame */}
+                <View style={styles.guidanceFrame}>
+                    <View style={[styles.corner, styles.cornerTL]} />
+                    <View style={[styles.corner, styles.cornerTR]} />
+                    <View style={[styles.corner, styles.cornerBL]} />
+                    <View style={[styles.corner, styles.cornerBR]} />
+                </View>
 
-                    {/* Bottom Bar */}
-                    <View style={styles.bottomBar}>
-                        <TouchableOpacity
-                            style={styles.galleryBtn}
-                            onPress={pickImage}
-                            activeOpacity={0.7}
-                        >
-                            <MaterialCommunityIcons name="image-multiple" size={26} color="white" />
-                        </TouchableOpacity>
+                {/* Bottom Bar */}
+                <View style={styles.bottomBar}>
+                    <TouchableOpacity
+                        style={styles.galleryBtn}
+                        onPress={pickImage}
+                        activeOpacity={0.7}
+                    >
+                        <MaterialCommunityIcons name="image-multiple" size={26} color="white" />
+                    </TouchableOpacity>
 
-                        <TouchableOpacity 
-                            onPress={takePicture} 
-                            style={styles.captureOuter}
-                            activeOpacity={0.85}
-                        >
-                            <View style={styles.captureInner} />
-                        </TouchableOpacity>
+                    <TouchableOpacity
+                        onPress={takePicture}
+                        style={styles.captureOuter}
+                        activeOpacity={0.85}
+                    >
+                        <View style={styles.captureInner} />
+                    </TouchableOpacity>
 
-                        <View style={{ width: 50 }} />
-                    </View>
+                    <View style={{ width: 50 }} />
+                </View>
 
             </SafeAreaView>
         </View>

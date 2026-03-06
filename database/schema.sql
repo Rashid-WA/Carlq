@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
     phone TEXT,
     avatar_url TEXT,
     is_admin BOOLEAN DEFAULT FALSE,
-    pricing_state TEXT DEFAULT 'CA',
+    pricing_state TEXT DEFAULT 'MH',
     notifications_enabled BOOLEAN DEFAULT TRUE,
     dark_mode BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMPTZ DEFAULT NOW(),

@@ -88,8 +88,8 @@ export default function AddVehicleScreen() {
                     <View style={{ width: 44 }} />
                 </View>
 
-                <ScrollView 
-                    style={styles.scrollView} 
+                <ScrollView
+                    style={styles.scrollView}
                     contentContainerStyle={styles.content}
                     showsVerticalScrollIndicator={false}
                 >
@@ -103,10 +103,10 @@ export default function AddVehicleScreen() {
                             onPress={() => setInputMethod('manual')}
                             activeOpacity={0.8}
                         >
-                            <MaterialCommunityIcons 
-                                name="pencil" 
-                                size={20} 
-                                color={inputMethod === 'manual' ? colors.primary : colors.textMuted} 
+                            <MaterialCommunityIcons
+                                name="pencil"
+                                size={20}
+                                color={inputMethod === 'manual' ? colors.primary : colors.textMuted}
                             />
                             <Text style={[
                                 styles.toggleText,
@@ -123,10 +123,10 @@ export default function AddVehicleScreen() {
                             onPress={() => setInputMethod('vin')}
                             activeOpacity={0.8}
                         >
-                            <MaterialCommunityIcons 
-                                name="barcode-scan" 
-                                size={20} 
-                                color={inputMethod === 'vin' ? colors.primary : colors.textMuted} 
+                            <MaterialCommunityIcons
+                                name="barcode-scan"
+                                size={20}
+                                color={inputMethod === 'vin' ? colors.primary : colors.textMuted}
                             />
                             <Text style={[
                                 styles.toggleText,
@@ -287,7 +287,7 @@ export default function AddVehicleScreen() {
                             mode="outlined"
                             keyboardType="number-pad"
                             style={styles.input}
-                            right={<TextInput.Affix text="mi" textStyle={{ color: colors.textMuted }} />}
+                            right={<TextInput.Affix text="km" textStyle={{ color: colors.textMuted }} />}
                             outlineColor={colors.border}
                             activeOutlineColor={colors.primary}
                             textColor={colors.text}

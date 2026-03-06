@@ -1,30 +1,14 @@
 import { supabase } from '../lib/supabase';
 import { getRegionalPricing, calculateTotalEstimate } from './pricing';
 import { getVehicleById } from './vehicles';
+import * as FileSystem from 'expo-file-system/legacy';
 
-// Production API URL
-// Replace this with your deployed Hugging Face Space URL
-// Example: 'https://username-cariq-damage-detection.hf.space/detect'
-const AI_SERVICE_URL = process.env.EXPO_PUBLIC_AI_SERVICE_URL || 'https://[YOUR-HF-SPACE-URL].hf.space/detect';
-
-// Optional API key — set EXPO_PUBLIC_AI_API_KEY in your .env to match CARIQ_API_KEY on the HF Space
-const AI_API_KEY = process.env.EXPO_PUBLIC_AI_API_KEY || '';
-
-// HF Spaces can cold-start in 30–90 s — abort if no response within this window
-const AI_FETCH_TIMEOUT_MS = 90_000;
-
-// Luxury / super-luxury makes billed at the 'luxury' tier in the Python service
+// Luxury / super-luxury makes for pricing category
 const LUXURY_MAKES = [
     'BMW', 'Mercedes-Benz', 'Audi', 'Lexus', 'Porsche', 'Jaguar', 'Land Rover',
     'Infiniti', 'Cadillac', 'Lincoln', 'Genesis', 'Volvo', 'Acura',
     'Ferrari', 'Lamborghini', 'Rolls-Royce', 'Bentley', 'Maserati', 'Aston Martin', 'McLaren',
 ];
-
-/** Map a vehicle make to the Python service's vehicle_category field. */
-function getVehicleCategory(make: string | undefined): 'economy' | 'standard' | 'luxury' {
-    if (!make) return 'standard';
-    return LUXURY_MAKES.includes(make) ? 'luxury' : 'standard';
-}
 
 export interface AnalysisResult {
     success: boolean;
@@ -35,157 +19,214 @@ export interface AnalysisResult {
     error?: any;
 }
 
+/** Get image as base64 — handles local files and remote URLs */
+async function getImageBase64(imageUrl: string): Promise<{ base64: string; mimeType: string }> {
+    let base64: string;
+    let mimeType = 'image/jpeg';
+
+    if (imageUrl.includes('.png')) mimeType = 'image/png';
+    else if (imageUrl.includes('.webp')) mimeType = 'image/webp';
+
+    if (imageUrl.startsWith('file://') || imageUrl.startsWith('/') || imageUrl.startsWith('content://')) {
+        base64 = await FileSystem.readAsStringAsync(imageUrl, { encoding: FileSystem.EncodingType.Base64 });
+    } else {
+        // Remote URL — download, read as base64, clean up
+        const tempPath = FileSystem.cacheDirectory + `temp_analysis_${Date.now()}.jpg`;
+        const download = await FileSystem.downloadAsync(imageUrl, tempPath);
+        base64 = await FileSystem.readAsStringAsync(download.uri, { encoding: FileSystem.EncodingType.Base64 });
+        try { await FileSystem.deleteAsync(download.uri, { idempotent: true }); } catch { }
+    }
+
+    return { base64, mimeType };
+}
+
+/** Call the Supabase Edge Function for AI damage analysis (with retry) */
+async function callDamageAnalysis(
+    imageBase64: string,
+    mimeType: string,
+    vehicleInfo?: string,
+): Promise<any> {
+    const MAX_RETRIES = 2;
+    const BASE_DELAY_MS = 10_000;
+
+    // Get the current session token for auth
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error('Not authenticated. Please log in again.');
+
+    // Build the edge function URL from the Supabase URL
+    const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
+    const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+    const functionUrl = `${supabaseUrl}/functions/v1/analyze-damage`;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        console.log(`[CarIQ] Calling AI edge function (attempt ${attempt + 1})...`);
+        console.log(`[CarIQ] Function URL: ${functionUrl}`);
+
+        try {
+            const response = await fetch(functionUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`,
+                    'apikey': anonKey,
+                },
+                body: JSON.stringify({ imageBase64, mimeType, vehicleInfo }),
+            });
+
+            const responseText = await response.text();
+            console.log(`[CarIQ] Edge function response status: ${response.status}`);
+            console.log(`[CarIQ] Edge function response: ${responseText.substring(0, 500)}`);
+
+            if (!response.ok) {
+                const isRateLimit = response.status === 429;
+                if (isRateLimit && attempt < MAX_RETRIES) {
+                    const delay = BASE_DELAY_MS * Math.pow(2, attempt);
+                    console.log(`[CarIQ] Rate limited. Retrying in ${delay / 1000}s...`);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    continue;
+                }
+                throw new Error(`Edge function error (${response.status}): ${responseText.substring(0, 200)}`);
+            }
+
+            const data = JSON.parse(responseText);
+
+            if (!data.success) {
+                const errorMsg = data.error || 'Unknown AI error';
+                if (errorMsg.includes('rate limit') && attempt < MAX_RETRIES) {
+                    const delay = BASE_DELAY_MS * Math.pow(2, attempt);
+                    console.log(`[CarIQ] Rate limited. Retrying in ${delay / 1000}s...`);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    continue;
+                }
+                throw new Error(errorMsg);
+            }
+
+            return data;
+        } catch (fetchError: any) {
+            if (attempt >= MAX_RETRIES) throw fetchError;
+            console.log(`[CarIQ] Fetch error: ${fetchError.message}. Retrying...`);
+            const delay = BASE_DELAY_MS * Math.pow(2, attempt);
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+
+    throw new Error('AI analysis failed after all retries.');
+}
+
 export async function analyzeDamage(
     assessmentId: string,
     imageUrl: string,
     vehicleId?: string
 ): Promise<AnalysisResult> {
     try {
-        console.log(`Analyzing image: ${imageUrl}`);
+        console.log(`[CarIQ] Starting AI damage analysis for assessment: ${assessmentId}`);
 
-        // Get vehicle info if provided
+        // Get vehicle info for better analysis
         let vehicleMake: string | undefined;
+        let vehicleModel: string | undefined;
+        let vehicleYear: number | undefined;
+        let vehicleInfo: string | undefined;
         if (vehicleId) {
             const vehicle = await getVehicleById(vehicleId);
-            if (vehicle) vehicleMake = vehicle.make;
+            if (vehicle) {
+                vehicleMake = vehicle.make;
+                vehicleModel = vehicle.model;
+                vehicleYear = vehicle.year;
+                vehicleInfo = `The vehicle is a ${vehicleYear || ''} ${vehicleMake} ${vehicleModel || ''}`.trim() + '.';
+            }
         }
 
-        // Get regional pricing based on user's location
+        // Get regional pricing
         const regionalPricing = await getRegionalPricing();
 
-        // 1. Fetch the image as a blob
-        const imageResponse = await fetch(imageUrl);
-        const imageBlob = await imageResponse.blob();
+        // 1. Get image as base64
+        console.log('[CarIQ] Preparing image for AI analysis...');
+        const { base64, mimeType } = await getImageBase64(imageUrl);
 
-        let totalCost = 0;
-        let partsCost = 0;
-        let laborCost = 0;
-        let damageItems: any[] = [];
+        // 2. Call the Supabase Edge Function
+        console.log('[CarIQ] Calling AI damage detection via edge function...');
+        const aiResult = await callDamageAnalysis(base64, mimeType, vehicleInfo);
 
-        // 2. Run detection — mock path when URL is not yet configured
-        if (AI_SERVICE_URL.includes('[YOUR-HF-SPACE-URL]')) {
-            console.warn('AI Service URL not configured. Using fallback mock.');
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            const mockDetections = [
-                { label: 'bumper_dent', confidence: 0.95 },
-                { label: 'headlight_crack', confidence: 0.88 },
-                { label: 'fender_damage', confidence: 0.76 },
-            ];
+        console.log('[CarIQ] AI Response:', JSON.stringify(aiResult, null, 2));
 
-            const costEstimate = calculateTotalEstimate(mockDetections, regionalPricing, vehicleMake);
-            damageItems = costEstimate.itemizedCosts.map((item) => ({
-                assessment_id: assessmentId,
-                part_name: item.label,
-                confidence_score: item.confidence,
-                estimated_cost: item.totalCost,
-                parts_cost: item.partsCost,
-                labor_cost: item.laborCost,
-                damage_type: 'structural',
-                severity: item.confidence > 0.8 ? 'severe' : item.confidence > 0.5 ? 'moderate' : 'minor',
-            }));
+        // 3. Handle no-damage case
+        if (!aiResult.is_car_damage) {
+            await supabase
+                .from('assessments')
+                .update({
+                    status: 'completed',
+                    total_estimated_cost: 0,
+                    parts_cost: 0,
+                    labor_cost: 0,
+                    ai_response: aiResult,
+                    location_multiplier: regionalPricing.labor_rate_multiplier,
+                    region_code: regionalPricing.region_code,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', assessmentId);
 
-            totalCost = costEstimate.totalCost;
-            partsCost = costEstimate.partsCost;
-            laborCost = costEstimate.laborCost;
-
-        } else {
-            // 3. Real API call — send region + vehicle_category so the service prices correctly
-            const formData = new FormData();
-            formData.append('file', imageBlob, 'damage.jpg');
-            formData.append('region', regionalPricing.region_code === 'DEFAULT' ? 'DEFAULT' : regionalPricing.region_code);
-            formData.append('vehicle_category', getVehicleCategory(vehicleMake));
-
-            // Abort if the HF Space doesn't respond in time
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), AI_FETCH_TIMEOUT_MS);
-
-            let response: Response;
-            try {
-                response = await fetch(AI_SERVICE_URL, {
-                    method: 'POST',
-                    body: formData,
-                    signal: controller.signal,
-                    headers: AI_API_KEY ? { 'X-Api-Key': AI_API_KEY } : {},
-                });
-            } finally {
-                clearTimeout(timeoutId);
-            }
-
-            if (!response.ok) {
-                throw new Error(`AI Service Error: ${response.status} ${response.statusText}`);
-            }
-
-            const result = await response.json();
-
-            if (!result.success && result.error) {
-                throw new Error(result.error);
-            }
-
-            // Use the API's pre-calculated costs and rich detection data directly —
-            // no need for a second client-side pricing pass.
-            damageItems = result.detections.map((d: any) => ({
-                assessment_id: assessmentId,
-                part_name: d.label,
-                confidence_score: d.confidence,
-                estimated_cost: d.cost?.total ?? 0,
-                parts_cost: d.cost?.parts ?? 0,
-                labor_cost: d.cost?.labor ?? 0,
-                damage_type: d.damage_type ?? 'structural',
-                severity: d.severity ?? (d.confidence > 0.8 ? 'severe' : d.confidence > 0.5 ? 'moderate' : 'minor'),
-            }));
-
-            totalCost = result.summary?.total_estimated_cost
-                ?? damageItems.reduce((s: number, i: any) => s + i.estimated_cost, 0);
-            partsCost = result.summary?.total_parts_cost
-                ?? damageItems.reduce((s: number, i: any) => s + i.parts_cost, 0);
-            laborCost = result.summary?.total_labor_cost
-                ?? damageItems.reduce((s: number, i: any) => s + i.labor_cost, 0);
+            return { success: true, totalCost: 0, partsCost: 0, laborCost: 0, detections: [] };
         }
 
-        // 4. Insert damage items to Supabase
-        if (damageItems.length > 0) {
-            const { error: itemsError } = await supabase
-                .from('damage_items')
-                .insert(damageItems);
-            if (itemsError) throw itemsError;
-        }
+        // 4. Process detections with pricing
+        const detections = aiResult.detections || [];
+        const costEstimate = calculateTotalEstimate(
+            detections.map((d: any) => ({ label: d.label, confidence: d.confidence })),
+            regionalPricing,
+            vehicleMake,
+        );
 
-        // 5. Update assessment status and costs
-        const { error: updateError } = await supabase
+        const damageItems = detections.map((d: any, i: number) => ({
+            assessment_id: assessmentId,
+            part_name: d.label,
+            confidence_score: d.confidence,
+            estimated_cost: costEstimate.itemizedCosts[i]?.totalCost ?? 0,
+            parts_cost: costEstimate.itemizedCosts[i]?.partsCost ?? 0,
+            labor_cost: costEstimate.itemizedCosts[i]?.laborCost ?? 0,
+            damage_type: d.damage_type || 'structural',
+            severity: d.severity || (d.confidence > 0.8 ? 'severe' : d.confidence > 0.5 ? 'moderate' : 'minor'),
+        }));
+
+        const { totalCost, partsCost, laborCost } = costEstimate;
+
+        // 5. Execute DB updates concurrently to prevent UI race condition
+        const updateAssessmentPromise = supabase
             .from('assessments')
             .update({
                 status: 'completed',
                 total_estimated_cost: totalCost,
                 parts_cost: partsCost,
                 labor_cost: laborCost,
+                ai_response: aiResult,
                 location_multiplier: regionalPricing.labor_rate_multiplier,
                 region_code: regionalPricing.region_code,
                 updated_at: new Date().toISOString(),
             })
             .eq('id', assessmentId);
 
-        if (updateError) throw updateError;
+        const insertItemsPromise = damageItems.length > 0
+            ? supabase.from('damage_items').insert(damageItems)
+            : Promise.resolve({ error: null });
 
-        return {
-            success: true,
-            totalCost,
-            partsCost,
-            laborCost,
-            detections: damageItems,
-        };
+        const [updateRes, itemsRes] = await Promise.all([
+            updateAssessmentPromise,
+            insertItemsPromise
+        ]);
 
+        if (updateRes.error) throw updateRes.error;
+        if (itemsRes.error) throw itemsRes.error;
+
+        console.log(`[CarIQ] Analysis complete. ${damageItems.length} damages found. Total: ₹${totalCost}`);
+
+        return { success: true, totalCost, partsCost, laborCost, detections: damageItems };
     } catch (error: any) {
-        const isTimeout = error?.name === 'AbortError';
-        console.error(isTimeout ? 'AI service timed out' : 'Analysis failed:', error);
+        console.error(`[CarIQ] Analysis failed:`, error?.message || error);
 
         await supabase
             .from('assessments')
             .update({ status: 'failed', updated_at: new Date().toISOString() })
             .eq('id', assessmentId);
 
-        return {
-            success: false,
-            error: isTimeout ? 'AI service timed out. Please try again.' : error,
-        };
+        return { success: false, error: error?.message || 'Analysis failed' };
     }
 }

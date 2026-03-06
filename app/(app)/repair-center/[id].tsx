@@ -32,7 +32,7 @@ export default function RepairCenterDetailScreen() {
 
     const handleRequestQuote = async () => {
         if (!center || !assessmentId) return;
-        
+
         setQuoteLoading(true);
         const result = await requestQuote(center.id, assessmentId as string, quoteMessage);
         setQuoteLoading(false);
@@ -133,7 +133,7 @@ export default function RepairCenterDetailScreen() {
                         <MaterialCommunityIcons name="currency-usd" size={20} color={theme.colors.secondary} />
                         <Text variant="bodyMedium" style={{ marginLeft: 12 }}>
                             Average Labor Rate: <Text style={{ fontWeight: 'bold', color: theme.colors.secondary }}>
-                                ${center.average_labor_rate}/hr
+                                ₹{center.average_labor_rate}/hr
                             </Text>
                         </Text>
                     </View>
@@ -180,16 +180,18 @@ export default function RepairCenterDetailScreen() {
                 </Surface>
 
                 {/* Certifications */}
-                {center.certifications.length > 0 && (
-                    <Surface style={styles.sectionCard} elevation={1}>
-                        <Text variant="titleMedium" style={styles.sectionTitle}>Certifications</Text>
-                        <View style={styles.chipRow}>
-                            {center.certifications.map((cert, idx) => (
-                                <Chip key={idx} icon="certificate" style={styles.chip}>{cert}</Chip>
-                            ))}
-                        </View>
-                    </Surface>
-                )}
+                {
+                    center.certifications.length > 0 && (
+                        <Surface style={styles.sectionCard} elevation={1}>
+                            <Text variant="titleMedium" style={styles.sectionTitle}>Certifications</Text>
+                            <View style={styles.chipRow}>
+                                {center.certifications.map((cert, idx) => (
+                                    <Chip key={idx} icon="certificate" style={styles.chip}>{cert}</Chip>
+                                ))}
+                            </View>
+                        </Surface>
+                    )
+                }
 
                 {/* Hours */}
                 <Surface style={styles.sectionCard} elevation={1}>
@@ -204,52 +206,54 @@ export default function RepairCenterDetailScreen() {
                 </Surface>
 
                 {/* Request Quote */}
-                {assessmentId && (
-                    <Surface style={styles.sectionCard} elevation={1}>
-                        <Text variant="titleMedium" style={styles.sectionTitle}>Request a Quote</Text>
-                        
-                        {showQuoteForm ? (
-                            <View>
-                                <TextInput
-                                    label="Additional Message (Optional)"
-                                    value={quoteMessage}
-                                    onChangeText={setQuoteMessage}
-                                    mode="outlined"
-                                    multiline
-                                    numberOfLines={3}
-                                    style={{ marginBottom: 16 }}
-                                />
-                                <View style={{ flexDirection: 'row', gap: 12 }}>
-                                    <Button
+                {
+                    assessmentId && (
+                        <Surface style={styles.sectionCard} elevation={1}>
+                            <Text variant="titleMedium" style={styles.sectionTitle}>Request a Quote</Text>
+
+                            {showQuoteForm ? (
+                                <View>
+                                    <TextInput
+                                        label="Additional Message (Optional)"
+                                        value={quoteMessage}
+                                        onChangeText={setQuoteMessage}
                                         mode="outlined"
-                                        onPress={() => setShowQuoteForm(false)}
-                                        style={{ flex: 1 }}
-                                    >
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        mode="contained"
-                                        onPress={handleRequestQuote}
-                                        loading={quoteLoading}
-                                        style={{ flex: 1 }}
-                                    >
-                                        Send Request
-                                    </Button>
+                                        multiline
+                                        numberOfLines={3}
+                                        style={{ marginBottom: 16 }}
+                                    />
+                                    <View style={{ flexDirection: 'row', gap: 12 }}>
+                                        <Button
+                                            mode="outlined"
+                                            onPress={() => setShowQuoteForm(false)}
+                                            style={{ flex: 1 }}
+                                        >
+                                            Cancel
+                                        </Button>
+                                        <Button
+                                            mode="contained"
+                                            onPress={handleRequestQuote}
+                                            loading={quoteLoading}
+                                            style={{ flex: 1 }}
+                                        >
+                                            Send Request
+                                        </Button>
+                                    </View>
                                 </View>
-                            </View>
-                        ) : (
-                            <Button
-                                mode="contained"
-                                icon="file-document-outline"
-                                onPress={() => setShowQuoteForm(true)}
-                            >
-                                Get Quote for Your Assessment
-                            </Button>
-                        )}
-                    </Surface>
-                )}
-            </View>
-        </ScrollView>
+                            ) : (
+                                <Button
+                                    mode="contained"
+                                    icon="file-document-outline"
+                                    onPress={() => setShowQuoteForm(true)}
+                                >
+                                    Get Quote for Your Assessment
+                                </Button>
+                            )}
+                        </Surface>
+                    )
+                }
+            </View >
+        </ScrollView >
     );
 }
 

@@ -34,7 +34,8 @@ export default function AssessmentDetails() {
 
     useEffect(() => {
         if (id) fetchAssessment(id as string);
-        
+
+        // 1. Supabase Realtime Subscription (Primary)
         const subscription = supabase
             .channel(`assessment-${id}`)
             .on('postgres_changes', {
@@ -55,10 +56,19 @@ export default function AssessmentDetails() {
             })
             .subscribe();
 
+        // 2. Manual Polling Fallback (Backup in case Realtime isn't enabled on the database)
+        let interval: NodeJS.Timeout;
+        if (assessment?.status === 'processing') {
+            interval = setInterval(() => {
+                fetchAssessment(id as string);
+            }, 3000); // Poll every 3 seconds while processing
+        }
+
         return () => {
             subscription.unsubscribe();
+            if (interval) clearInterval(interval);
         };
-    }, [id]);
+    }, [id, assessment?.status]);
 
     async function fetchAssessment(assessmentId: string) {
         const { data: assessmentData, error } = await supabase
@@ -151,7 +161,7 @@ export default function AssessmentDetails() {
                         locations={[0, 0.3, 0.9]}
                         style={styles.imageOverlay}
                     />
-                    
+
                     {/* Header Buttons */}
                     <View style={styles.headerButtons}>
                         <TouchableOpacity
@@ -161,7 +171,7 @@ export default function AssessmentDetails() {
                         >
                             <MaterialCommunityIcons name="arrow-left" size={24} color="white" />
                         </TouchableOpacity>
-                        
+
                         <Menu
                             visible={menuVisible}
                             onDismiss={() => setMenuVisible(false)}
@@ -229,6 +239,17 @@ export default function AssessmentDetails() {
                         </View>
                     </View>
 
+                    {/* AI Processing Banner */}
+                    {assessment.status === 'processing' && (
+                        <View style={styles.processingBanner}>
+                            <ActivityIndicator size="small" color={colors.primary} />
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.processingTitle}>AI is analyzing your image...</Text>
+                                <Text style={styles.processingSubtext}>This usually takes 5-15 seconds</Text>
+                            </View>
+                        </View>
+                    )}
+
                     {/* Vehicle Card */}
                     {assessment.vehicles && (
                         <View style={styles.vehicleCard}>
@@ -268,22 +289,22 @@ export default function AssessmentDetails() {
                                 <View>
                                     <Text style={styles.costLabel}>Total Estimated Cost</Text>
                                     <Text style={styles.costAmount}>
-                                        ${(assessment.total_estimated_cost || 0).toLocaleString()}
+                                        ₹{(assessment.total_estimated_cost || 0).toLocaleString('en-IN')}
                                     </Text>
                                 </View>
                                 <View style={styles.costIconBg}>
-                                    <MaterialCommunityIcons name="currency-usd" size={28} color={colors.primary} />
+                                    <MaterialCommunityIcons name="currency-inr" size={28} color={colors.primary} />
                                 </View>
                             </View>
-                            
+
                             <View style={styles.costDivider} />
-                            
+
                             <View style={styles.costBreakdown}>
                                 <View style={styles.costItem}>
                                     <View style={[styles.costDot, { backgroundColor: colors.secondary }]} />
                                     <View>
                                         <Text style={styles.costItemLabel}>Parts</Text>
-                                        <Text style={styles.costItemValue}>${partsCost.toLocaleString()}</Text>
+                                        <Text style={styles.costItemValue}>₹{partsCost.toLocaleString('en-IN')}</Text>
                                     </View>
                                 </View>
                                 <View style={styles.breakdownDivider} />
@@ -291,12 +312,27 @@ export default function AssessmentDetails() {
                                     <View style={[styles.costDot, { backgroundColor: colors.accent }]} />
                                     <View>
                                         <Text style={styles.costItemLabel}>Labor</Text>
-                                        <Text style={styles.costItemValue}>${laborCost.toLocaleString()}</Text>
+                                        <Text style={styles.costItemValue}>₹{laborCost.toLocaleString('en-IN')}</Text>
                                     </View>
                                 </View>
                             </View>
                         </LinearGradient>
                     </View>
+
+                    {/* AI Summary Card */}
+                    {assessment.status === 'completed' && assessment.ai_response?.overall_assessment && (
+                        <View style={styles.summaryCard}>
+                            <View style={styles.summaryHeader}>
+                                <View style={styles.summaryIconBg}>
+                                    <MaterialCommunityIcons name="robot-outline" size={20} color={colors.primary} />
+                                </View>
+                                <Text style={styles.summaryTitle}>AI Assessment Summary</Text>
+                            </View>
+                            <Text style={styles.summaryText}>
+                                {assessment.ai_response.overall_assessment}
+                            </Text>
+                        </View>
+                    )}
 
                     {/* Damage Items Section */}
                     <View style={styles.section}>
@@ -320,7 +356,7 @@ export default function AssessmentDetails() {
                                                         {item.part_name.replace(/_/g, ' ')}
                                                     </Text>
                                                     <Text style={[styles.damageCost, { color: severityColor }]}>
-                                                        ${item.estimated_cost.toLocaleString()}
+                                                        ₹{item.estimated_cost.toLocaleString('en-IN')}
                                                     </Text>
                                                 </View>
                                                 <View style={styles.damageDetails}>
@@ -769,5 +805,58 @@ const styles = StyleSheet.create({
         color: colors.textMuted,
         fontSize: 12,
         lineHeight: 18,
+    },
+    summaryCard: {
+        backgroundColor: colors.surface,
+        borderRadius: radius.lg,
+        padding: spacing.lg,
+        marginBottom: spacing.md,
+        borderLeftWidth: 3,
+        borderLeftColor: colors.primary,
+    },
+    summaryHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.sm,
+        marginBottom: spacing.sm,
+    },
+    summaryIconBg: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: colors.primary + '15',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    summaryTitle: {
+        color: colors.text,
+        fontSize: 15,
+        fontWeight: '600',
+    },
+    summaryText: {
+        color: colors.textSecondary,
+        fontSize: 14,
+        lineHeight: 22,
+    },
+    processingBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.md,
+        backgroundColor: colors.primary + '15',
+        borderRadius: radius.lg,
+        padding: spacing.lg,
+        marginBottom: spacing.md,
+        borderWidth: 1,
+        borderColor: colors.primary + '30',
+    },
+    processingTitle: {
+        color: colors.text,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    processingSubtext: {
+        color: colors.textMuted,
+        fontSize: 12,
+        marginTop: 2,
     },
 });

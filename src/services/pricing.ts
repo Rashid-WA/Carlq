@@ -2,77 +2,62 @@ import { supabase } from '../lib/supabase';
 import { RegionalPricing, PartPrice } from '../types';
 import * as Location from 'expo-location';
 
-// Default pricing data by US region
+// Default pricing data by Indian region
 const REGIONAL_PRICING: Record<string, RegionalPricing> = {
-    // Northeast
-    'NY': { region_code: 'NY', region_name: 'New York', labor_rate_multiplier: 1.45, parts_markup_multiplier: 1.3, base_labor_rate: 125 },
-    'NJ': { region_code: 'NJ', region_name: 'New Jersey', labor_rate_multiplier: 1.35, parts_markup_multiplier: 1.25, base_labor_rate: 115 },
-    'MA': { region_code: 'MA', region_name: 'Massachusetts', labor_rate_multiplier: 1.4, parts_markup_multiplier: 1.28, base_labor_rate: 120 },
-    'CT': { region_code: 'CT', region_name: 'Connecticut', labor_rate_multiplier: 1.38, parts_markup_multiplier: 1.26, base_labor_rate: 118 },
-    'PA': { region_code: 'PA', region_name: 'Pennsylvania', labor_rate_multiplier: 1.2, parts_markup_multiplier: 1.18, base_labor_rate: 100 },
+    // Metro Cities (Tier 1)
+    'MH': { region_code: 'MH', region_name: 'Maharashtra', labor_rate_multiplier: 1.5, parts_markup_multiplier: 1.25, base_labor_rate: 1000 },
+    'DL': { region_code: 'DL', region_name: 'Delhi', labor_rate_multiplier: 1.4, parts_markup_multiplier: 1.2, base_labor_rate: 900 },
+    'KA': { region_code: 'KA', region_name: 'Karnataka', labor_rate_multiplier: 1.45, parts_markup_multiplier: 1.22, base_labor_rate: 950 },
+    'TN': { region_code: 'TN', region_name: 'Tamil Nadu', labor_rate_multiplier: 1.35, parts_markup_multiplier: 1.15, base_labor_rate: 850 },
+    'TS': { region_code: 'TS', region_name: 'Telangana', labor_rate_multiplier: 1.3, parts_markup_multiplier: 1.15, base_labor_rate: 800 },
+    'WB': { region_code: 'WB', region_name: 'West Bengal', labor_rate_multiplier: 1.25, parts_markup_multiplier: 1.1, base_labor_rate: 750 },
+    'GJ': { region_code: 'GJ', region_name: 'Gujarat', labor_rate_multiplier: 1.2, parts_markup_multiplier: 1.1, base_labor_rate: 700 },
 
-    // Southeast
-    'FL': { region_code: 'FL', region_name: 'Florida', labor_rate_multiplier: 1.15, parts_markup_multiplier: 1.15, base_labor_rate: 95 },
-    'GA': { region_code: 'GA', region_name: 'Georgia', labor_rate_multiplier: 1.1, parts_markup_multiplier: 1.12, base_labor_rate: 90 },
-    'NC': { region_code: 'NC', region_name: 'North Carolina', labor_rate_multiplier: 1.08, parts_markup_multiplier: 1.1, base_labor_rate: 88 },
-    'SC': { region_code: 'SC', region_name: 'South Carolina', labor_rate_multiplier: 1.05, parts_markup_multiplier: 1.08, base_labor_rate: 85 },
-    'VA': { region_code: 'VA', region_name: 'Virginia', labor_rate_multiplier: 1.18, parts_markup_multiplier: 1.15, base_labor_rate: 98 },
-
-    // Midwest
-    'IL': { region_code: 'IL', region_name: 'Illinois', labor_rate_multiplier: 1.22, parts_markup_multiplier: 1.18, base_labor_rate: 102 },
-    'OH': { region_code: 'OH', region_name: 'Ohio', labor_rate_multiplier: 1.05, parts_markup_multiplier: 1.08, base_labor_rate: 85 },
-    'MI': { region_code: 'MI', region_name: 'Michigan', labor_rate_multiplier: 1.12, parts_markup_multiplier: 1.1, base_labor_rate: 92 },
-    'IN': { region_code: 'IN', region_name: 'Indiana', labor_rate_multiplier: 1.02, parts_markup_multiplier: 1.05, base_labor_rate: 82 },
-    'WI': { region_code: 'WI', region_name: 'Wisconsin', labor_rate_multiplier: 1.08, parts_markup_multiplier: 1.08, base_labor_rate: 88 },
-
-    // Southwest
-    'TX': { region_code: 'TX', region_name: 'Texas', labor_rate_multiplier: 1.1, parts_markup_multiplier: 1.1, base_labor_rate: 90 },
-    'AZ': { region_code: 'AZ', region_name: 'Arizona', labor_rate_multiplier: 1.12, parts_markup_multiplier: 1.12, base_labor_rate: 92 },
-    'NM': { region_code: 'NM', region_name: 'New Mexico', labor_rate_multiplier: 1.0, parts_markup_multiplier: 1.05, base_labor_rate: 80 },
-    'NV': { region_code: 'NV', region_name: 'Nevada', labor_rate_multiplier: 1.18, parts_markup_multiplier: 1.15, base_labor_rate: 98 },
-    'CO': { region_code: 'CO', region_name: 'Colorado', labor_rate_multiplier: 1.2, parts_markup_multiplier: 1.18, base_labor_rate: 100 },
-
-    // West Coast
-    'CA': { region_code: 'CA', region_name: 'California', labor_rate_multiplier: 1.5, parts_markup_multiplier: 1.35, base_labor_rate: 130 },
-    'WA': { region_code: 'WA', region_name: 'Washington', labor_rate_multiplier: 1.35, parts_markup_multiplier: 1.25, base_labor_rate: 115 },
-    'OR': { region_code: 'OR', region_name: 'Oregon', labor_rate_multiplier: 1.25, parts_markup_multiplier: 1.2, base_labor_rate: 105 },
+    // Tier 2 & Rest of India
+    'UP': { region_code: 'UP', region_name: 'Uttar Pradesh', labor_rate_multiplier: 1.0, parts_markup_multiplier: 1.0, base_labor_rate: 500 },
+    'RJ': { region_code: 'RJ', region_name: 'Rajasthan', labor_rate_multiplier: 1.1, parts_markup_multiplier: 1.05, base_labor_rate: 600 },
+    'MP': { region_code: 'MP', region_name: 'Madhya Pradesh', labor_rate_multiplier: 1.05, parts_markup_multiplier: 1.05, base_labor_rate: 550 },
+    'PB': { region_code: 'PB', region_name: 'Punjab', labor_rate_multiplier: 1.15, parts_markup_multiplier: 1.1, base_labor_rate: 650 },
+    'HR': { region_code: 'HR', region_name: 'Haryana', labor_rate_multiplier: 1.2, parts_markup_multiplier: 1.1, base_labor_rate: 700 },
+    'KL': { region_code: 'KL', region_name: 'Kerala', labor_rate_multiplier: 1.3, parts_markup_multiplier: 1.15, base_labor_rate: 800 },
+    'BR': { region_code: 'BR', region_name: 'Bihar', labor_rate_multiplier: 0.9, parts_markup_multiplier: 1.0, base_labor_rate: 450 },
 
     // Default
-    'DEFAULT': { region_code: 'DEFAULT', region_name: 'National Average', labor_rate_multiplier: 1.0, parts_markup_multiplier: 1.0, base_labor_rate: 85 },
+    'DEFAULT': { region_code: 'DEFAULT', region_name: 'National Average', labor_rate_multiplier: 1.0, parts_markup_multiplier: 1.0, base_labor_rate: 600 },
 };
 
-// Base part prices by damage type (used when no specific part data available)
+// Base part prices by damage type (in INR)
 const BASE_DAMAGE_COSTS: Record<string, { parts: number; labor_hours: number }> = {
-    'bumper_dent': { parts: 350, labor_hours: 3 },
-    'bumper_crack': { parts: 450, labor_hours: 4 },
+    'bumper_dent': { parts: 1500, labor_hours: 3 },
+    'bumper_crack': { parts: 4000, labor_hours: 4 },
     'bumper_scratch': { parts: 0, labor_hours: 2 },
-    'fender_dent': { parts: 200, labor_hours: 2.5 },
-    'fender_damage': { parts: 400, labor_hours: 4 },
-    'door_dent': { parts: 150, labor_hours: 2 },
-    'door_damage': { parts: 500, labor_hours: 5 },
-    'hood_dent': { parts: 300, labor_hours: 3 },
-    'hood_damage': { parts: 600, labor_hours: 5 },
-    'trunk_dent': { parts: 250, labor_hours: 2.5 },
-    'trunk_damage': { parts: 500, labor_hours: 4 },
-    'headlight_crack': { parts: 250, labor_hours: 1 },
-    'headlight_broken': { parts: 400, labor_hours: 1.5 },
-    'taillight_crack': { parts: 150, labor_hours: 0.5 },
-    'taillight_broken': { parts: 250, labor_hours: 1 },
-    'mirror_damage': { parts: 200, labor_hours: 1 },
-    'windshield_crack': { parts: 350, labor_hours: 2 },
-    'windshield_shatter': { parts: 500, labor_hours: 2.5 },
-    'window_crack': { parts: 200, labor_hours: 1.5 },
-    'window_shatter': { parts: 300, labor_hours: 2 },
-    'tire_flat': { parts: 150, labor_hours: 0.5 },
-    'wheel_damage': { parts: 400, labor_hours: 1 },
-    'grille_damage': { parts: 250, labor_hours: 1.5 },
+    'fender_dent': { parts: 1200, labor_hours: 2.5 },
+    'fender_damage': { parts: 3500, labor_hours: 4 },
+    'door_dent': { parts: 1000, labor_hours: 2 },
+    'door_damage': { parts: 4500, labor_hours: 5 },
+    'hood_dent': { parts: 2000, labor_hours: 3 },
+    'hood_damage': { parts: 5500, labor_hours: 5 },
+    'trunk_dent': { parts: 1500, labor_hours: 2.5 },
+    'trunk_damage': { parts: 4500, labor_hours: 4 },
+    'headlight_crack': { parts: 3500, labor_hours: 1 },
+    'headlight_broken': { parts: 8000, labor_hours: 1.5 },
+    'taillight_crack': { parts: 2000, labor_hours: 0.5 },
+    'taillight_broken': { parts: 4000, labor_hours: 1 },
+    'mirror_damage': { parts: 2500, labor_hours: 1 },
+    'windshield_crack': { parts: 6000, labor_hours: 2 },
+    'windshield_shatter': { parts: 12000, labor_hours: 2.5 },
+    'window_crack': { parts: 3000, labor_hours: 1.5 },
+    'window_shatter': { parts: 5000, labor_hours: 2 },
+    'tire_flat': { parts: 4000, labor_hours: 0.5 },
+    'wheel_damage': { parts: 8000, labor_hours: 1 },
+    'grille_damage': { parts: 3000, labor_hours: 1.5 },
     'scratch': { parts: 0, labor_hours: 1.5 },
     'dent': { parts: 0, labor_hours: 2 },
-    'crack': { parts: 100, labor_hours: 2 },
-    'glass_shatter': { parts: 400, labor_hours: 2 },
-    'lamp_broken': { parts: 200, labor_hours: 1 },
-    'damage': { parts: 300, labor_hours: 3 },
-    'unknown': { parts: 200, labor_hours: 2 },
+    'crack': { parts: 800, labor_hours: 2 },
+    'glass_shatter': { parts: 4500, labor_hours: 2 },
+    'lamp_broken': { parts: 3500, labor_hours: 1 },
+    'damage': { parts: 2500, labor_hours: 3 },
+    'unknown': { parts: 1500, labor_hours: 2 },
 };
 
 // Vehicle category multipliers (luxury cars cost more)
@@ -83,8 +68,8 @@ const VEHICLE_CATEGORY_MULTIPLIERS: Record<string, number> = {
     'economy': 0.85,
 };
 
-const LUXURY_MAKES = ['BMW', 'Mercedes-Benz', 'Audi', 'Lexus', 'Porsche', 'Jaguar', 'Land Rover', 'Infiniti', 'Cadillac', 'Lincoln', 'Genesis', 'Volvo', 'Acura'];
-const SUPER_LUXURY_MAKES = ['Ferrari', 'Lamborghini', 'Rolls-Royce', 'Bentley', 'Maserati', 'Aston Martin', 'McLaren'];
+const LUXURY_MAKES = ['BMW', 'Mercedes-Benz', 'Audi', 'Lexus', 'Porsche', 'Jaguar', 'Land Rover', 'Volvo', 'Mini'];
+const SUPER_LUXURY_MAKES = ['Ferrari', 'Lamborghini', 'Rolls-Royce', 'Bentley', 'Maserati', 'Aston Martin'];
 
 export function getVehicleCategoryMultiplier(make: string): number {
     if (SUPER_LUXURY_MAKES.includes(make)) return 3.0;
@@ -102,17 +87,24 @@ export async function getRegionalPricing(stateCode?: string): Promise<RegionalPr
     try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status === 'granted') {
-            const location = await Location.getCurrentPositionAsync({});
-            const [address] = await Location.reverseGeocodeAsync({
-                latitude: location.coords.latitude,
-                longitude: location.coords.longitude,
-            });
+            // Use a race condition with 5 seconds timeout to prevent indefinite hanging
+            const location = await Promise.race([
+                Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000))
+            ]);
 
-            if (address?.region) {
-                // Try to match state abbreviation
-                const stateAbbr = getStateAbbreviation(address.region);
-                if (stateAbbr && REGIONAL_PRICING[stateAbbr]) {
-                    return REGIONAL_PRICING[stateAbbr];
+            if (location) {
+                const [address] = await Location.reverseGeocodeAsync({
+                    latitude: location.coords.latitude,
+                    longitude: location.coords.longitude,
+                });
+
+                if (address?.region) {
+                    // Try to match state abbreviation
+                    const stateAbbr = getStateAbbreviation(address.region);
+                    if (stateAbbr && REGIONAL_PRICING[stateAbbr]) {
+                        return REGIONAL_PRICING[stateAbbr];
+                    }
                 }
             }
         }
@@ -215,19 +207,18 @@ export function calculateTotalEstimate(
     };
 }
 
-// US State name to abbreviation mapping
+// Indian State name to abbreviation mapping
 function getStateAbbreviation(stateName: string): string | null {
     const states: Record<string, string> = {
-        'alabama': 'AL', 'alaska': 'AK', 'arizona': 'AZ', 'arkansas': 'AR', 'california': 'CA',
-        'colorado': 'CO', 'connecticut': 'CT', 'delaware': 'DE', 'florida': 'FL', 'georgia': 'GA',
-        'hawaii': 'HI', 'idaho': 'ID', 'illinois': 'IL', 'indiana': 'IN', 'iowa': 'IA',
-        'kansas': 'KS', 'kentucky': 'KY', 'louisiana': 'LA', 'maine': 'ME', 'maryland': 'MD',
-        'massachusetts': 'MA', 'michigan': 'MI', 'minnesota': 'MN', 'mississippi': 'MS', 'missouri': 'MO',
-        'montana': 'MT', 'nebraska': 'NE', 'nevada': 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ',
-        'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', 'ohio': 'OH',
-        'oklahoma': 'OK', 'oregon': 'OR', 'pennsylvania': 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
-        'south dakota': 'SD', 'tennessee': 'TN', 'texas': 'TX', 'utah': 'UT', 'vermont': 'VT',
-        'virginia': 'VA', 'washington': 'WA', 'west virginia': 'WV', 'wisconsin': 'WI', 'wyoming': 'WY',
+        'andhra pradesh': 'AP', 'arunachal pradesh': 'AR', 'assam': 'AS', 'bihar': 'BR', 'chhattisgarh': 'CG',
+        'goa': 'GA', 'gujarat': 'GJ', 'haryana': 'HR', 'himachal pradesh': 'HP', 'jharkhand': 'JH',
+        'karnataka': 'KA', 'kerala': 'KL', 'madhya pradesh': 'MP', 'maharashtra': 'MH', 'manipur': 'MN',
+        'meghalaya': 'ML', 'mizoram': 'MZ', 'nagaland': 'NL', 'odisha': 'OR', 'punjab': 'PB',
+        'rajasthan': 'RJ', 'sikkim': 'SK', 'tamil nadu': 'TN', 'telangana': 'TS', 'tripura': 'TR',
+        'uttar pradesh': 'UP', 'uttarakhand': 'UK', 'west bengal': 'WB',
+        'andaman and nicobar islands': 'AN', 'chandigarh': 'CH', 'dadra and nagar haveli': 'DN',
+        'daman and diu': 'DD', 'delhi': 'DL', 'lakshadweep': 'LD', 'puducherry': 'PY', 'jammu and kashmir': 'JK',
+        'ladakh': 'LA'
     };
 
     const normalized = stateName.toLowerCase().trim();

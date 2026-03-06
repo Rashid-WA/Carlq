@@ -65,12 +65,12 @@ function getDefaultHours(): Record<string, string> {
 
 // Calculate distance using Haversine formula
 export function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 3959; // Earth's radius in miles
+    const R = 6371; // Earth's radius in kilometers
     const dLat = toRad(lat2 - lat1);
     const dLon = toRad(lon2 - lon1);
-    const a = 
+    const a =
         Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * 
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
         Math.sin(dLon / 2) * Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return Math.round(R * c * 10) / 10; // Round to 1 decimal
@@ -129,10 +129,10 @@ export async function searchNearbyRepairCenters(
     } catch {
         // Location unavailable — using default coordinates
     }
-    
+
     // Search for auto repair shops using Google Places API
     const centers = await fetchFromGooglePlaces(userLat, userLon, radiusMiles, limit);
-    
+
     return {
         centers: centers.sort((a, b) => (a.distance || 0) - (b.distance || 0)),
         userLocation: { latitude: userLat, longitude: userLon },
@@ -147,11 +147,11 @@ async function fetchFromGooglePlaces(
     limit: number
 ): Promise<RepairCenter[]> {
     const radiusMeters = Math.min(radiusMiles * 1609.34, 50000); // Max 50km for Google Places
-    
+
     // Types to search for auto repair businesses
     const placeTypes = ['car_repair', 'car_dealer'];
     const allCenters: RepairCenter[] = [];
-    
+
     for (const type of placeTypes) {
         try {
             const url = new URL(`${GOOGLE_PLACES_URL}/nearbysearch/json`);
@@ -159,24 +159,24 @@ async function fetchFromGooglePlaces(
             url.searchParams.set('radius', String(Math.round(radiusMeters)));
             url.searchParams.set('type', type);
             url.searchParams.set('key', GOOGLE_PLACES_API_KEY);
-            
+
             const response = await fetch(url.toString());
-            
+
             if (!response.ok) {
                 console.warn(`Google Places search failed for ${type}: ${response.status}`);
                 continue;
             }
-            
+
             const data: GooglePlacesResponse = await response.json();
-            
+
             if (data.status === 'REQUEST_DENIED') {
                 throw new Error(data.error_message || 'Google Places API request denied');
             }
-            
+
             if (data.status === 'OK' && data.results) {
                 for (const place of data.results) {
                     if (place.business_status === 'CLOSED_PERMANENTLY') continue;
-                    
+
                     const center = googlePlaceToRepairCenter(place, lat, lon);
                     allCenters.push(center);
                 }
@@ -186,7 +186,7 @@ async function fetchFromGooglePlaces(
             throw error;
         }
     }
-    
+
     // Also search with keyword for more comprehensive results
     try {
         const keywordUrl = new URL(`${GOOGLE_PLACES_URL}/nearbysearch/json`);
@@ -194,16 +194,16 @@ async function fetchFromGooglePlaces(
         keywordUrl.searchParams.set('radius', String(Math.round(radiusMeters)));
         keywordUrl.searchParams.set('keyword', 'auto repair body shop mechanic');
         keywordUrl.searchParams.set('key', GOOGLE_PLACES_API_KEY);
-        
+
         const response = await fetch(keywordUrl.toString());
-        
+
         if (response.ok) {
             const data: GooglePlacesResponse = await response.json();
-            
+
             if (data.status === 'OK' && data.results) {
                 for (const place of data.results) {
                     if (place.business_status === 'CLOSED_PERMANENTLY') continue;
-                    
+
                     const center = googlePlaceToRepairCenter(place, lat, lon);
                     allCenters.push(center);
                 }
@@ -212,12 +212,12 @@ async function fetchFromGooglePlaces(
     } catch (error) {
         console.warn('Error with keyword search:', error);
     }
-    
+
     // Remove duplicates by place_id
     const uniqueCenters = Array.from(
         new Map(allCenters.map(c => [c.id, c])).values()
     );
-    
+
     return uniqueCenters.slice(0, limit);
 }
 
@@ -229,10 +229,10 @@ function googlePlaceToRepairCenter(place: GooglePlaceResult, userLat: number, us
         place.geometry.location.lat,
         place.geometry.location.lng
     );
-    
+
     // Parse address components from vicinity
     const addressParts = place.vicinity?.split(', ') || [];
-    
+
     return {
         id: place.place_id,
         name: place.name,
@@ -265,11 +265,11 @@ function getSpecialtiesFromTypes(types: string[]): string[] {
         'gas_station': 'Quick Service',
         'parking': 'Parking Available',
     };
-    
+
     const specialties = types
         .map(t => specialtyMap[t])
         .filter(Boolean);
-    
+
     return specialties.length > 0 ? specialties : ['Auto Repair', 'Maintenance'];
 }
 
@@ -281,25 +281,25 @@ export function getDirectionsUrl(
     platform: 'ios' | 'android' | 'web' = 'web'
 ): string {
     const encodedName = encodeURIComponent(destName || 'Destination');
-    
+
     if (platform === 'ios') {
         return `maps://?daddr=${destLat},${destLon}&q=${encodedName}`;
     } else if (platform === 'android') {
         return `geo:${destLat},${destLon}?q=${destLat},${destLon}(${encodedName})`;
     }
-    
+
     // Web/Mapbox directions
     return `https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLon}`;
 }
 
 // Format distance for display
-export function formatDistance(miles: number): string {
-    if (miles < 0.1) {
+export function formatDistance(km: number): string {
+    if (km < 0.1) {
         return 'Nearby';
-    } else if (miles < 1) {
-        return `${Math.round(miles * 5280)} ft`;
+    } else if (km < 1) {
+        return `${Math.round(km * 1000)} m`;
     }
-    return `${miles.toFixed(1)} mi`;
+    return `${km.toFixed(1)} km`;
 }
 
 // Format phone number for display

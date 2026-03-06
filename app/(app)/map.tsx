@@ -163,7 +163,7 @@ export default function NearbyScreen() {
                                         )}
                                         <View style={styles.stat}>
                                             <MaterialCommunityIcons name="currency-usd" size={14} color={colors.textMuted} />
-                                            <Text style={styles.statText}>${center.average_labor_rate}/hr</Text>
+                                            <Text style={styles.statText}>₹{center.average_labor_rate}/hr</Text>
                                         </View>
                                     </View>
 

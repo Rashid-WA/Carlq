@@ -172,7 +172,7 @@ export default function RepairCenters() {
                                         )}
                                         <View style={styles.stat}>
                                             <MaterialCommunityIcons name="currency-usd" size={15} color={colors.primary} />
-                                            <Text style={styles.statValue}>${center.average_labor_rate}/hr</Text>
+                                            <Text style={styles.statValue}>₹{center.average_labor_rate}/hr</Text>
                                         </View>
                                     </View>
 
